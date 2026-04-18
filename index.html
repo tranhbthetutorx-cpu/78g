@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>The TutorX - Tìm Kiếm Gia Sư</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        body { margin: 0; font-family: 'Inter', sans-serif; display: flex; height: 100vh; overflow: hidden; }
+        
+        /* Sidebar chứa danh sách kết quả giống Google Maps */
+        .sidebar { width: 400px; height: 100%; overflow-y: auto; border-right: 1px solid #ddd; background: white; z-index: 2000; }
+        .search-box { pading: 15px; position: sticky; top: 0; background: white; border-bottom: 1px solid #eee; z-index: 10; }
+        
+        /* Input & Select */
+        input, select { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+        
+        /* List Candidates */
+        .candidate-card { padding: 15px; border-bottom: 1px solid #f0f0f0; cursor: pointer; transition: 0.2s; }
+        .candidate-card:hover { background: #f8faff; }
+        .candidate-card h3 { margin: 0; color: #1a73e8; font-size: 16px; }
+        .candidate-card p { margin: 5px 0; font-size: 13px; color: #555; }
+        .badge { background: #e8f0fe; color: #1a73e8; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+
+        /* Map Area */
+        #map { flex: 1; height: 100%; }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <div class="search-box">
+        <h2 style="color: #1e3a8a; margin: 0 0 10px 0;">The TutorX</h2>
+        <input type="text" id="addressSearch" placeholder="Nhập địa chỉ (vd: Gò Vấp, Hà Nội...)" onkeypress="if(event.key === 'Enter') searchLocation()">
+        
+        <select id="subjectFilter" onchange="filterCandidates()">
+            <option value="all">Tất cả môn học</option>
+            <option value="Math">Toán Học</option>
+            <option value="English">Tiếng Anh</option>
+            <option value="Physics">Vật Lý</option>
+        </select>
+    </div>
+    
+    <div id="candidateList">
+        <p style="padding: 20px; color: #888;">Đang tải dữ liệu gia sư...</p>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+    // 1. Khởi tạo bản đồ
+    const map = L.map('map').setView([10.7626, 106.6602], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    let allTutors = []; // Biến chứa dữ liệu gốc từ Sheets
+    let markers = [];   // Lưu các Marker để xóa/vẽ lại
+
+    // 2. Hàm tìm kiếm địa chỉ (Tương tự Google Maps nhưng dùng OpenStreetMap miễn phí)
+    async function searchLocation() {
+        const query = document.getElementById('addressSearch').value;
+        if (!query) return;
+
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}`);
+        const results = await response.json();
+
+        if (results.length > 0) {
+            const firstResult = results[0];
+            map.setView([firstResult.lat, firstResult.lon], 14);
+            L.popup().setLatLng([firstResult.lat, firstResult.lon])
+                .setContent(`Khu vực: ${query}`)
+                .openOn(map);
+        } else {
+            alert("Không tìm thấy địa chỉ này!");
+        }
+    }
+
+    // 3. Lấy dữ liệu từ Google Apps Script (Sử dụng link Web App bạn đã Deploy)
+    const DATA_URL = 'DÁN_LINK_WEB_APP_CỦA_BẠN_VÀO_ĐÂY';
+
+    async function loadData() {
+        try {
+            const response = await fetch(DATA_URL);
+            allTutors = await response.json();
+            filterCandidates(); // Hiển thị lần đầu
+        } catch (error) {
+            console.error("Lỗi tải dữ liệu:", error);
+        }
+    }
+
+    // 4. Hàm Lọc và Hiển thị (Mấu chốt của yêu cầu)
+    function filterCandidates() {
+        const subject = document.getElementById('subjectFilter').value;
+        const listContainer = document.getElementById('candidateList');
+        
+        // Xóa sạch danh sách và Marker cũ
+        listContainer.innerHTML = '';
+        markers.forEach(m => map.removeLayer(m));
+        markers = [];
+
+        // Lọc dữ liệu
+        const filtered = allTutors.filter(t => subject === 'all' || t.subject === subject);
+
+        filtered.forEach(t => {
+            // Thêm vào danh sách bên trái
+            const card = document.createElement('div');
+            card.className = 'candidate-card';
+            card.innerHTML = `
+                <h3>${t.name}</h3>
+                <p>📍 ${t.address || 'Hồ Chí Minh'}</p>
+                <p><span class="badge">${t.subject}</span> • 5.0 ⭐</p>
+                <p style="font-size:12px; color:#777;">Dạy lớp 10, 11, 12 - 5 năm kinh nghiệm</p>
+            `;
+            card.onclick = () => map.setView([t.lat, t.lng], 16);
+            listContainer.appendChild(card);
+
+            // Thêm Marker lên bản đồ
+            if(t.lat && t.lng) {
+                const m = L.marker([t.lat, t.lng]).addTo(map)
+                    .bindPopup(`<b>${t.name}</b><br>${t.subject}`);
+                markers.push(m);
+            }
+        });
+    }
+
+    // Chạy tải dữ liệu khi mở trang
+    loadData();
+</script>
+
+</body>
+</html>
